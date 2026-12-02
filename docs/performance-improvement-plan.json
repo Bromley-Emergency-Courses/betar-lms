@@ -2,7 +2,7 @@
   "date": "2026-12-02",
   "objective": "Reduce LMS timeouts and interaction delays while preserving academic records and permissions",
   "firstRelease": {
-    "status": "validated_locally_awaiting_release",
+    "status": "deployed",
     "changes": [
       "Students: permission-checked paginated reads for directory fields, server-computed credits and risk, browser-local filtering",
       "Finance and CSV export: read only students, terms and finance records",
@@ -113,17 +113,60 @@
       "Remaining profile and legacy screens still use the broad LMS loader",
       "Admissions SQL remains expensive; removing the unrelated returning overview does not optimize the primary query",
       "No schema, RLS, production business data or production configuration changes"
-    ]
+    ],
+    "productionRelease": {
+      "pullRequest": 72,
+      "mergeCommit": "4c1b6ccab41b27778379f9bce49018f5612f8243",
+      "deploymentId": "dpl_5vVyUTQfn9YZFUnhSaunzEHYkDn7",
+      "url": "https://betar-lms.vercel.app",
+      "authenticatedCheck": {
+        "students": "loaded; single observed navigation 7.39s",
+        "finance": "loaded; single observed navigation 1.68s",
+        "newStudents": "required SQL still reaches the existing statement timeout; retry boundary displays correctly"
+      }
+    }
   },
   "followUpPhases": [
     {
       "order": 2,
       "task": "Optimize Admissions database projections",
-      "status": "planned",
+      "status": "validated_candidate_awaiting_database_release",
       "acceptance": [
         "Benchmark staff-role queries under the existing timeout",
         "Preserve row/filter/count semantics including duplicate-email handling",
         "Use authenticated EXPLAIN plans and output parity before any SQL release"
+      ],
+      "migration": "0087_admissions_work_item_materialization.sql",
+      "change": "Reuse caller-visible work items in a statement-local MATERIALIZED CTE; preserve the existing security_invoker view, projection and grants.",
+      "evidence": {
+        "productionWrites": false,
+        "readOnlyAdminRowParity": {
+          "before": 242,
+          "after": 242,
+          "differences": 0
+        },
+        "isolatedExecutionMs": {
+          "summaryBefore": 4786.948,
+          "summaryAfter": 675.537,
+          "pageAfter": 678.495,
+          "countAfter": 657.769,
+          "singleRecordBefore": 107.264,
+          "singleRecordAfter": 194.227
+        },
+        "simultaneousExecutionMs": {
+          "summary": 826.103,
+          "pageIncludingSeparateCount": 1472.352
+        },
+        "tradeoff": "Single-record query increased by about 87ms in this sample; list and summary costs fall substantially. Measurements are query timings, not full browser latency.",
+        "localMigrationRehearsal": "Full synthetic migration chain and recovery passed; retained original academic evidence.",
+        "tests": "Output, filter, count, pagination and rollback parity; restricted visibility and anonymous denial.",
+        "localArtifacts": ".context/admissions-sql87/"
+      },
+      "release": [
+        "Review and merge the database-only follow-up",
+        "Apply migration 0087 only after database-release authorization",
+        "Check the signed-in New Students page and runtime logs",
+        "Rollback by restoring the saved previous view with CREATE OR REPLACE VIEW; do not drop the view. Reverting application code alone does not revert this database change."
       ]
     },
     {
