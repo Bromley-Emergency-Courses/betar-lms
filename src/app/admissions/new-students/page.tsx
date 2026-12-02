@@ -11,7 +11,7 @@ import { createAdmissionLead } from "@/lib/admin-actions";
 import { setNewStudentApplicationDeadline } from "@/app/admissions/new-students/actions";
 import { admissionsStaffWorkspacesEnabled } from "@/lib/admissions-feature";
 import { parseNewStudentWorkspaceQuery } from "@/lib/admissions-workspace";
-import { getAdmissionsOverviewData, getNewStudentApplicationDeadlineConfiguration, getNewStudentWorkspacePage } from "@/lib/admissions-workspace-data";
+import { getNewStudentAdmissionsSummary, getNewStudentApplicationDeadlineConfiguration, getNewStudentWorkspacePage } from "@/lib/admissions-workspace-data";
 import { requirePermission } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ export default async function NewStudentsAdmissionsPage({
   const query = parseNewStudentWorkspaceQuery(params);
   const showNewEnquiry = params.new === "1";
   const [overview, page, deadline] = await Promise.all([
-    getAdmissionsOverviewData(),
+    getNewStudentAdmissionsSummary(),
     getNewStudentWorkspacePage(query),
     getNewStudentApplicationDeadlineConfiguration()
   ]);
@@ -42,7 +42,6 @@ export default async function NewStudentsAdmissionsPage({
         <AdmissionsLocalNavigation
           active="new_students"
           newAttention={overview.newStudents.attention}
-          returningAttention={overview.returningStudents.attention}
         />
         <div className={styles.workspaceHeader}>
           <div>

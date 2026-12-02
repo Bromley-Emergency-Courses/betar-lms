@@ -1,5 +1,7 @@
 import "server-only";
 
+import { requirePermission } from "@/lib/auth";
+
 import { getAdmissionsEmailConfig, isPilotRecipientAllowlisted } from "@/lib/admissions-email";
 import { mapAdmissionsEmailPilotTestRecord } from "@/lib/admissions-email-pilot";
 import {
@@ -132,6 +134,33 @@ function emptyOverview(): AdmissionsOverviewData {
     exceptions: { newStudentInconsistencies: 0, returningStudentBlockers: 0, failedBatches: [] },
     email: { enabled: emailConfig.enabled, mode: emailConfig.mode, missing: emailConfig.missing }
   };
+}
+
+/** New-student screens must not depend on returning-student eligibility or batch history. */
+export async function getNewStudentAdmissionsSummary(): Promise<Pick<AdmissionsOverviewData, "newStudents" | "email">> {
+  await requirePermission("manage_admissions");
+  const empty = emptyOverview();
+  if (!isSupabaseConfigured()) return { newStudents: empty.newStudents, email: empty.email };
+
+  const supabase = await createSupabaseServerClient();
+  const summary = empty.newStudents;
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await supabase
+      .from("staff_new_student_admissions_operations")
+      .select("journey_stage, needs_staff_attention, is_ready_to_progress, is_awaiting_applicant")
+      .order("admission_lead_id")
+      .range(offset, offset + 499);
+    if (error) throw new Error(error.message);
+    for (const row of data) {
+      const stage = String(row.journey_stage);
+      summary.stages[stage] = (summary.stages[stage] ?? 0) + 1;
+      if (!["complete", "closed"].includes(stage)) summary.active += 1;
+      if (row.needs_staff_attention) summary.attention += 1;
+      if (row.is_ready_to_progress) summary.ready += 1;
+      if (row.is_awaiting_applicant) summary.waiting += 1;
+    }
+    if (data.length < 500) return { newStudents: summary, email: empty.email };
+  }
 }
 
 export async function getAdmissionsOverviewData(): Promise<AdmissionsOverviewData> {

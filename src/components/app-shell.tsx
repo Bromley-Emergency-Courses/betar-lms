@@ -70,7 +70,7 @@ export async function AppShell({
           {navItems.filter((item) => visibleItems.has(item.label)).map((item) => {
             const Icon = item.icon;
             return (
-              <Link key={item.href} href={item.href}>
+              <Link prefetch={false} key={item.href} href={item.href}>
                 <Icon size={17} aria-hidden="true" />
                 {item.label}
               </Link>
@@ -89,7 +89,7 @@ export async function AppShell({
       </aside>
       <main className="main">
         {workspace ? <WorkspaceAppMenu label={workspaceLabel}>
-          <nav className="nav" aria-label="Application">{navItems.filter(item => visibleItems.has(item.label)).map(item => <Link href={item.href} key={item.href}>{item.label}</Link>)}</nav>
+          <nav className="nav" aria-label="Application">{navItems.filter(item => visibleItems.has(item.label)).map(item => <Link prefetch={false} href={item.href} key={item.href}>{item.label}</Link>)}</nav>
           <form action={signOut} className="workspace-mobile-account"><span>{profile.fullName} · {profile.role}</span><button className="button" type="submit">Sign out</button></form>
         </WorkspaceAppMenu> : null}
         {!hideTitle ? <header className="topbar">

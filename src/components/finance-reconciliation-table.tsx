@@ -1,12 +1,14 @@
 "use client";
 
+import type { FinanceWorkspaceData } from "@/lib/workspace-data";
+
 import { SlidersHorizontal } from "lucide-react";
 import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
 import { StatusPill } from "@/components/status-pill";
 import { StudentLink } from "@/components/student-link";
 import { deleteFinanceRecord, updateFinanceRecord } from "@/lib/admin-actions";
 import { externalStudentIdentifier, financeDiscrepancy, formatCurrency, studentDisplayName } from "@/lib/rules";
-import type { AppData, FinanceRecord, Student, Term } from "@/lib/types";
+import type { FinanceRecord, Student, Term } from "@/lib/types";
 
 type BalanceFilter = "all" | "problem" | "due" | "balanced" | "overpaid";
 type SortMode = "issues" | "balance" | "student" | "term";
@@ -116,7 +118,7 @@ export function FinanceReconciliationTable({
   initialStudentId = "all",
   initialTermId = "all"
 }: {
-  data: AppData;
+  data: FinanceWorkspaceData;
   editable?: boolean;
   initialStudentId?: string;
   initialTermId?: string;

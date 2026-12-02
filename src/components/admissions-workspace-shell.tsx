@@ -34,7 +34,7 @@ export function AdmissionsLocalNavigation({
         const Icon = item.icon;
         const current = active === item.key;
         return (
-          <Link className={current ? styles.activeNav : undefined} href={item.href} aria-current={current ? "page" : undefined} key={item.key}>
+          <Link prefetch={false} className={current ? styles.activeNav : undefined} href={item.href} aria-current={current ? "page" : undefined} key={item.key}>
             <Icon size={14} aria-hidden="true" />
             {item.label}
             {typeof item.count === "number" && item.count > 0 ? <span className={styles.navBadge}>{item.count}</span> : null}

@@ -7,9 +7,9 @@ import { StudentCreation } from "@/components/student-creation";
 import { requirePermission } from "@/lib/auth";
 import { createStudent } from "@/lib/admin-actions";
 import { getLmsData } from "@/lib/lms-data";
+import { getStudentDirectoryData } from "@/lib/workspace-data";
 import { StudentDirectoryPrototype } from "./prototype/student-workspace-prototype";
-import { readAssessmentWorkspace, readAssessmentTable } from "@/lib/assessment";
-import type { AssessmentOutcome } from "@/lib/assessment/types";
+import { readAssessmentWorkspace } from "@/lib/assessment";
 import { assessmentPrototypeEnabled, studentWorkspaceEnabled } from "@/lib/assessment/feature";
 
 export default async function StudentsPage({
@@ -20,20 +20,14 @@ export default async function StudentsPage({
   const profile = await requirePermission("view_students");
   const { mode, variant } = await searchParams;
   const addMode = profile.role === "admin" && mode === "add";
-  const data = await getLmsData();
   const integrated = studentWorkspaceEnabled();
   const prototype = variant === "A" && assessmentPrototypeEnabled(variant);
-  if (integrated && !prototype) {
-    const outcomes = await readAssessmentTable<AssessmentOutcome>("assessment_outcomes");
-    data.enrolments = data.enrolments.map(enrolment => {
-      const assessment = outcomes.find(outcome => outcome.enrolment_id === enrolment.id)?.assessment;
-      return assessment ? { ...enrolment, assessment, creditsAwarded: assessment.awarded_credits ?? 0 } : enrolment;
-    });
-  }
   if (prototype) {
+    const data = await getLmsData();
     const workspace = await readAssessmentWorkspace();
     return <AppShell title="Students" subtitle="Find a student, then open their workspace"><StudentDirectoryPrototype students={data.students} outcomes={workspace.outcomes} /></AppShell>;
   }
+  const data = await getStudentDirectoryData();
 
   return (
     <AppShell
@@ -134,7 +128,7 @@ export default async function StudentsPage({
       ) : null}
 
       {integrated ? <p><Link href="/assessments">All-student assessments</Link></p> : null}
-      <StudentDirectoryTable data={{ students: data.students, enrolments: data.enrolments, encounters: data.encounters, examResults: data.examResults }} />
+      <StudentDirectoryTable rows={data.rows} />
     </AppShell>
   );
 }
