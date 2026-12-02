@@ -130,7 +130,7 @@
     {
       "order": 2,
       "task": "Optimize Admissions database projections",
-      "status": "validated_candidate_awaiting_database_release",
+      "status": "deployed_and_verified",
       "acceptance": [
         "Benchmark staff-role queries under the existing timeout",
         "Preserve row/filter/count semantics including duplicate-email handling",
@@ -167,7 +167,21 @@
         "Apply migration 0087 only after database-release authorization",
         "Check the signed-in New Students page and runtime logs",
         "Rollback by restoring the saved previous view with CREATE OR REPLACE VIEW; do not drop the view. Reverting application code alone does not revert this database change."
-      ]
+      ],
+      "productionRelease": {
+        "pullRequest": 73,
+        "mergeCommit": "b0c3f6634e7ac8aa8d7ed7e3e56d10bbb724524f",
+        "migration": "0087",
+        "newStudentsSingleObservedReadyMs": 2677,
+        "postApplyParity": {
+          "originalRows": 242,
+          "currentRows": 242,
+          "differences": 0
+        },
+        "columnsPreserved": 39,
+        "ownerAndPrivilegesPreserved": true,
+        "postReleaseServerErrors": 0
+      }
     },
     {
       "order": 3,
@@ -182,12 +196,42 @@
     {
       "order": 4,
       "task": "Tune the historical assessment projection and refresh ownership",
-      "status": "planned",
+      "status": "in_progress",
       "acceptance": [
         "Preserve amendments, resit evidence and credit decisions",
         "Measure actual HTTP requests rather than source call counts",
         "Avoid redundant refreshes while retaining stale-edit protection"
-      ]
+      ],
+      "historicalProjection": {
+        "status": "validated_candidate_awaiting_database_release",
+        "migration": "0088_historical_result_row_projection.sql",
+        "priorityReason": "Authenticated Students navigation still took 7.72s after the first releases; investigate its shared historical-results read before undertaking the broader profile refactor.",
+        "change": "Evaluate each historical composite row once through a lateral function call, retaining original typed values instead of serializing unchanged fields to JSON.",
+        "readOnlyMeasurements": {
+          "first500BeforeMs": 1748.672,
+          "first500AfterMs": 542.596,
+          "next349AfterMs": 563.911,
+          "singleStudent11RowsAfterMs": 397.313,
+          "administratorParityRows": 849,
+          "teacherParityRows": 849,
+          "differingRowsBothRoles": 0
+        },
+        "validation": [
+          "986 tests, including the complete assessment lifecycle suite, with two workers",
+          "Exact old/new row and outcome comparisons after multiple corrections and a resit",
+          "Separate administrator and teacher comparisons; anonymous denial",
+          "Full synthetic migration chain, preserved academic evidence and backup restoration",
+          "TypeScript, ESLint and two independent reviews"
+        ],
+        "limitations": [
+          "These are SQL timings, not a measured full-page improvement",
+          "Production migration 0088 is not yet applied",
+          "Refresh ownership and profile scoping remain separate work"
+        ],
+        "rollback": "Restore only the saved historical-results view definition and grants with CREATE OR REPLACE VIEW; do not rerun all of migration 0086. Application rollback does not revert the database view.",
+        "localArtifacts": ".context/academic-sql88/"
+      },
+      "refreshOwnership": "not_started"
     }
   ]
 }

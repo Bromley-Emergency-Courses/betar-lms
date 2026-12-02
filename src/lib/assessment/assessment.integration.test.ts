@@ -129,6 +129,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/0085_portal_import_pause.sql", "utf8"));
   const originalHistoricalScores = await scalar("select jsonb_agg(to_jsonb(result) order by id) value from exam_results result");
   await db.exec(readFileSync("supabase/migrations/0086_historical_score_amendments.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/0088_historical_result_row_projection.sql", "utf8"));
   expect(await scalar("select jsonb_agg(to_jsonb(result) order by id) value from exam_results result")).toEqual(originalHistoricalScores);
   expect(await scalar("select assessment_portal_imports_paused() value")).toBe(true);
   await db.exec("update assessment_operational_controls set portal_imports_paused=false");
@@ -154,6 +155,49 @@ describe("audited historical score editing", () => {
     expect((await historicalResult()).amendment_history).toHaveLength(2);
     expect(await scalar("select jsonb_agg(to_jsonb(result) order by id) value from exam_results result")).toEqual(original);
     expect(await scalar("select status::text value from enrolments where id=$1", [enrolmentId])).toBe("completed");
+  });
+  it("keeps complete historical rows and reader permissions identical after projection optimization and rollback", async () => {
+    await correct(30);
+    await correct(35);
+    await command({ type: "RecordHistoricalScore", component: "theory", entry_kind: "resit", sitting_date: "2024-06-01", items: [{ kind: "mcq", score: 80 }] });
+    await command({ type: "CorrectHistoricalScore", result_id: (await historicalResult()).id, items: [{ kind: "mcq", score: 75 }] });
+    const statements = [
+      "select jsonb_agg(to_jsonb(result) order by id) value from assessment_historical_results result",
+      "select jsonb_agg(to_jsonb(result) order by id) value from assessment_historical_results result where enrolment_id=$1",
+      "select jsonb_agg(to_jsonb(result) order by id) value from (select * from assessment_historical_results order by id limit 2 offset 1) result"
+    ];
+    const readRows = async () => Promise.all(statements.map((sql, index) => scalar(sql, index === 1 ? [enrolmentId] : [])));
+    const before = await readRows();
+    const outcome = await evaluate();
+    const evidence = await scalar("select jsonb_agg(to_jsonb(change) order by event_order) value from assessment_historical_score_changes change");
+    const originalMigration = readFileSync("supabase/migrations/0086_historical_score_amendments.sql", "utf8");
+    const originalView = originalMigration.slice(
+      originalMigration.indexOf("create view public.assessment_historical_results"),
+      originalMigration.indexOf("create function public.historical_exam_calculation")
+    ).replace("create view", "create or replace view");
+    await db.exec(originalView);
+    expect(await readRows()).toEqual(before);
+    expect(await evaluate()).toEqual(outcome);
+    const readAs = async (actor: string) => {
+      await db.query("select set_config('test.actor',$1,false)", [actor]);
+      await db.exec("set local role authenticated");
+      try { return await readRows(); }
+      finally {
+        await db.exec("reset role");
+        await db.query("select set_config('test.actor',$1,false)", [adminId]);
+      }
+    };
+    const originalReaders = [await readAs(adminId), await readAs(teacherId)];
+    await db.exec(readFileSync("supabase/migrations/0088_historical_result_row_projection.sql", "utf8"));
+    expect(await readRows()).toEqual(before);
+    expect(await evaluate()).toEqual(outcome);
+    expect(await scalar("select jsonb_agg(to_jsonb(change) order by event_order) value from assessment_historical_score_changes change")).toEqual(evidence);
+    for (const [index, actor] of [adminId, teacherId].entries()) {
+      expect(await readAs(actor)).toEqual(originalReaders[index]);
+    }
+    await db.exec("savepoint anonymous_read; set local role anon");
+    await expect(db.query("select * from assessment_historical_results")).rejects.toThrow("permission denied");
+    await db.exec("rollback to anonymous_read");
   });
   it("adds missing component totals and awards previously unawarded credits after an explicit save", async () => {
     enrolmentId = protectedFailedEnrolment;
