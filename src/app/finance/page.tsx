@@ -4,7 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { EmptyState } from "@/components/empty-state";
 import { FinanceOverview, FinanceRecords, FinanceTools } from "@/components/finance-records";
 import { requirePermission } from "@/lib/auth";
-import { getLmsData } from "@/lib/lms-data";
+import { getFinanceWorkspaceData } from "@/lib/workspace-data";
 
 export default async function FinancePage({
   searchParams
@@ -14,7 +14,7 @@ export default async function FinancePage({
   await requirePermission("manage_finance");
   const { mode, student, term } = await searchParams;
   const editMode = mode === "edit";
-  const data = await getLmsData();
+  const data = await getFinanceWorkspaceData();
   const selectedStudent = student ? data.students.find((candidate) => candidate.id === student) : undefined;
   const selectedTerm = term ? data.terms.find(candidate => candidate.id === term) : undefined;
   const context = new URLSearchParams();

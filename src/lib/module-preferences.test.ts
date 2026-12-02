@@ -296,8 +296,8 @@ async function createOpenPreferenceWindow(db: PGlite, offeringIds: string[] = [o
         null,
         $1,
         'September preferences',
-        '2026-07-01T09:00:00Z',
-        '2026-12-01T17:00:00Z',
+        now() - interval '1 day',
+        now() + interval '1 day',
         $2::uuid[],
         null
       )::text as window_id
@@ -624,8 +624,8 @@ describe("module preferences", () => {
             null,
             $1,
             'September preferences',
-            '2026-07-01T09:00:00Z',
-            '2026-12-01T17:00:00Z',
+            now() - interval '1 day',
+            now() + interval '1 day',
             array[$2::uuid],
             null
           )::text as window_id

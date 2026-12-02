@@ -1,16 +1,16 @@
+import type { FinanceWorkspaceData } from "@/lib/workspace-data";
 import { Download } from "lucide-react";
-import Link from "next/link";
 import { Field, FormGrid } from "@/components/forms";
 import { FinanceReconciliationTable } from "@/components/finance-reconciliation-table";
 import { createFinanceRecord, generateFinanceRecordsForTerm } from "@/lib/admin-actions";
 import { financeDiscrepancy, formatCurrency, studentDisplayName } from "@/lib/rules";
-import type { AppData, FinanceRecord } from "@/lib/types";
+import type { FinanceRecord } from "@/lib/types";
 
 function pounds(pence?: number): string {
   return typeof pence === "number" ? String(pence / 100) : "";
 }
 
-function FinanceFields({ data, record }: { data: AppData; record?: FinanceRecord }) {
+function FinanceFields({ data, record }: { data: FinanceWorkspaceData; record?: FinanceRecord }) {
   const sortedStudents = [...data.students].sort((a, b) => studentDisplayName(a).localeCompare(studentDisplayName(b)));
 
   return (
@@ -116,7 +116,7 @@ function FinanceFields({ data, record }: { data: AppData; record?: FinanceRecord
   );
 }
 
-export function FinanceTools({ data }: { data: AppData }) {
+export function FinanceTools({ data }: { data: FinanceWorkspaceData }) {
   return (
     <section className="grid grid-2">
       <form className="panel grid" action={generateFinanceRecordsForTerm}>
@@ -153,7 +153,7 @@ export function FinanceTools({ data }: { data: AppData }) {
   );
 }
 
-export function FinanceRecords({ data, studentId, termId }: { data: AppData; studentId?: string; termId?: string }) {
+export function FinanceRecords({ data, studentId, termId }: { data: FinanceWorkspaceData; studentId?: string; termId?: string }) {
   return (
     <section className="section">
       <div className="section-header">
@@ -167,7 +167,7 @@ export function FinanceRecords({ data, studentId, termId }: { data: AppData; stu
   );
 }
 
-export function FinanceOverview({ data, studentId, termId }: { data: AppData; studentId?: string; termId?: string }) {
+export function FinanceOverview({ data, studentId, termId }: { data: FinanceWorkspaceData; studentId?: string; termId?: string }) {
   const totalExpected = data.financeRecords.reduce((total, record) => total + record.expectedAmountPence, 0);
   const totalInvoiced = data.financeRecords.reduce((total, record) => total + (record.invoiceAmountPence ?? 0), 0);
   const totalPaid = data.financeRecords.reduce((total, record) => total + (record.paidAmountPence ?? 0), 0);
@@ -208,10 +208,10 @@ export function FinanceOverview({ data, studentId, termId }: { data: AppData; st
             <h2>Reconciliation</h2>
             <p>Expected module costs, CCCU invoice status, payments, and notes</p>
           </div>
-          <Link className="button" href="/api/exports/finance-reconciliation">
+          <a className="button" href="/api/exports/finance-reconciliation">
             <Download size={16} />
             Export CSV
-          </Link>
+          </a>
         </div>
         <FinanceReconciliationTable key={`${studentId}:${termId}`} data={data} initialStudentId={studentId} initialTermId={termId} />
       </section>

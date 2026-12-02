@@ -6,26 +6,13 @@ import { useSearchParams } from "next/navigation";
 import { EmptyState } from "@/components/empty-state";
 import { StatusPill } from "@/components/status-pill";
 import { StudentLink } from "@/components/student-link";
-import {
-  creditsAwardedForStudent,
-  externalStudentIdentifier,
-  studentAcademicRisk,
-  studentDisplayName
-} from "@/lib/rules";
-import type { AdmissionStage, AppData, Student, StudentStatus } from "@/lib/types";
+import type { AdmissionStage, StudentStatus } from "@/lib/types";
+import type { StudentDirectoryRow } from "@/lib/student-directory";
 
 type SortKey = "student" | "programme" | "status" | "admission" | "credits" | "risk";
 type SortDirection = "asc" | "desc";
 type CreditFilter = "all" | "none" | "partial" | "complete";
 type RiskFilter = "all" | "none" | "watch" | "support_needed";
-
-interface StudentRow {
-  student: Student;
-  name: string;
-  identifier: string;
-  credits: number;
-  risk: ReturnType<typeof studentAcademicRisk>;
-}
 
 const programmeOptions = [
   { value: "all", label: "All programmes" },
@@ -97,7 +84,7 @@ function SortButton({
   );
 }
 
-export function StudentDirectoryTable({ data }: { data: Pick<AppData, "students" | "encounters" | "enrolments" | "examResults"> }) {
+export function StudentDirectoryTable({ rows }: { rows: StudentDirectoryRow[] }) {
   const searchParams = useSearchParams();
   const query = searchParams.get("q") ?? "";
   const programmeFilter = searchParams.get("programme") ?? "all";
@@ -123,18 +110,6 @@ export function StudentDirectoryTable({ data }: { data: Pick<AppData, "students"
   const setAdmissionFilter = (value: string) => updateFilters({ admission: value });
   const setCreditFilter = (value: string) => updateFilters({ credits: value });
   const setRiskFilter = (value: string) => updateFilters({ risk: value });
-
-  const rows = useMemo<StudentRow[]>(
-    () =>
-      data.students.map((student) => ({
-        student,
-        name: studentDisplayName(student),
-        identifier: externalStudentIdentifier(student),
-        credits: creditsAwardedForStudent(student.id, data.enrolments),
-        risk: studentAcademicRisk(student.id, data)
-      })),
-    [data]
-  );
 
   const filteredRows = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();

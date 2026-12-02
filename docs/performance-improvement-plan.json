@@ -1,0 +1,150 @@
+{
+  "date": "2026-12-02",
+  "objective": "Reduce LMS timeouts and interaction delays while preserving academic records and permissions",
+  "firstRelease": {
+    "status": "validated_locally_awaiting_release",
+    "changes": [
+      "Students: permission-checked paginated reads for directory fields, server-computed credits and risk, browser-local filtering",
+      "Finance and CSV export: read only students, terms and finance records",
+      "New Students: remove returning-student overview and failed-batch dependencies; count all summary pages",
+      "Academic summaries: reuse one historical-result read and fetch independent assessment sources concurrently",
+      "Students, Finance and Admissions: loading feedback, navigation and retry after read failures",
+      "Shared navigation: disable speculative route prefetch; Finance CSV runs only when explicitly requested"
+    ],
+    "validation": {
+      "unitAndDatabaseTests": {
+        "files": 74,
+        "tests": 983
+      },
+      "build": "Next.js production build with isolated local Supabase configuration",
+      "staticChecks": [
+        "TypeScript",
+        "ESLint",
+        "git diff --check"
+      ],
+      "directoryParity": {
+        "rows": 409,
+        "identicalToBaseline": true
+      },
+      "csvParity": {
+        "rows": 38,
+        "identicalToBaseline": true
+      },
+      "browserChecks": [
+        "failed required reads and successful retry",
+        "unrelated-read failure isolation",
+        "loading feedback and interruptible navigation",
+        "three concurrent authenticated sessions",
+        "teacher access restrictions",
+        "nine existing Finance workflow groups including save/reopen, stale drafts, concurrent saves and academic preservation"
+      ],
+      "review": {
+        "standardsMaterialFindings": 0,
+        "specFindings": 0
+      },
+      "measurements": {
+        "environment": "Isolated synthetic Supabase database; local Next production builds; 409 students and 550 enrolments",
+        "method": "Authenticated admin hard navigation; readiness includes network idle; browser prefetch blocked identically in both builds to isolate foreground request cost; 3 Students samples and 2 Finance samples per build",
+        "baselineCommit": "c28fe34 (same tree as origin/main dc2c34e)",
+        "pages": {
+          "/students": {
+            "baseline": {
+              "navigationMedianMs": 3292,
+              "navigationSamplesMs": [
+                3471,
+                3258,
+                3292
+              ],
+              "responseBytes": 1910482,
+              "actualSupabaseRequests": 27
+            },
+            "after": {
+              "navigationMedianMs": 2020,
+              "navigationSamplesMs": [
+                2040,
+                1983,
+                2020
+              ],
+              "responseBytes": 439913,
+              "actualSupabaseRequests": 14
+            },
+            "timeReductionPercent": 38.6,
+            "payloadReductionPercent": 77.0
+          },
+          "/finance": {
+            "baseline": {
+              "navigationMedianMs": 3252.0,
+              "navigationSamplesMs": [
+                3278,
+                3226
+              ],
+              "responseBytes": 2323163,
+              "actualSupabaseRequests": 27
+            },
+            "after": {
+              "navigationMedianMs": 899.5,
+              "navigationSamplesMs": [
+                893,
+                906
+              ],
+              "responseBytes": 415604,
+              "actualSupabaseRequests": 5
+            },
+            "timeReductionPercent": 72.3,
+            "payloadReductionPercent": 82.1
+          }
+        },
+        "parity": {
+          "directoryRows": 409,
+          "identical": true
+        }
+      },
+      "localEvidenceDirectory": ".context/performance/",
+      "financeWorkflowEvidence": ".context/student-finance-review/6d19fbad-2b4c-4ee1-ac7c-2aa055ac4943/"
+    },
+    "rollout": [
+      "Review the candidate PR",
+      "Merge/deploy after release authorization",
+      "Check authenticated production Students, Finance and New Students navigation and monitor timeout logs",
+      "Revert the application commit/deployment if correctness or reliability regresses"
+    ],
+    "limitations": [
+      "Local timings are not production latency or a load-test guarantee",
+      "Remaining profile and legacy screens still use the broad LMS loader",
+      "Admissions SQL remains expensive; removing the unrelated returning overview does not optimize the primary query",
+      "No schema, RLS, production business data or production configuration changes"
+    ]
+  },
+  "followUpPhases": [
+    {
+      "order": 2,
+      "task": "Optimize Admissions database projections",
+      "status": "planned",
+      "acceptance": [
+        "Benchmark staff-role queries under the existing timeout",
+        "Preserve row/filter/count semantics including duplicate-email handling",
+        "Use authenticated EXPLAIN plans and output parity before any SQL release"
+      ]
+    },
+    {
+      "order": 3,
+      "task": "Scope student-profile and remaining broad-loader reads",
+      "status": "planned",
+      "acceptance": [
+        "Separate identity, academic, attendance, teaching and Finance dependencies",
+        "Preserve each tab, existing history and draft/save behavior",
+        "Measure authenticated navigation and payloads before/after"
+      ]
+    },
+    {
+      "order": 4,
+      "task": "Tune the historical assessment projection and refresh ownership",
+      "status": "planned",
+      "acceptance": [
+        "Preserve amendments, resit evidence and credit decisions",
+        "Measure actual HTTP requests rather than source call counts",
+        "Avoid redundant refreshes while retaining stale-edit protection"
+      ]
+    }
+  ]
+}

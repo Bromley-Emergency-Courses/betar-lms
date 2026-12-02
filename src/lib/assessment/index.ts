@@ -64,8 +64,10 @@ export async function previewEnrolmentAssessmentPlan(enrolmentId: string, planId
   return data;
 }
 
-export async function readAssessmentTable<Row>(table: "assessment_outcomes" | "assessment_historical_results" | "assessment_attempt_history" | "assessment_import_reconciliation" | "module_assessment_plans" | "module_assessment_attempt_revisions" | "module_assessment_arrangements" | "enrolment_assessment_history" | "audit_events" | "assessment_backfill_candidates" | "assessment_shadow_comparison" | "module_assessment_source_versions" | "assessment_revision_history", filter?: { column: string; value: string }): Promise<Row[]> {
-  const client = await assessmentClient();
+type AssessmentTable = "assessment_outcomes" | "assessment_historical_results" | "assessment_attempt_history" | "assessment_import_reconciliation" | "module_assessment_plans" | "module_assessment_attempt_revisions" | "module_assessment_arrangements" | "enrolment_assessment_history" | "audit_events" | "assessment_backfill_candidates" | "assessment_shadow_comparison" | "module_assessment_source_versions" | "assessment_revision_history";
+type AssessmentFilter = { column: string; value: string };
+
+async function readRows<Row>(client: Awaited<ReturnType<typeof assessmentClient>>, table: AssessmentTable, filter?: AssessmentFilter): Promise<Row[]> {
   const rows: Row[] = [];
   for (let offset = 0; ; offset += 500) {
     const orderColumn = table === "assessment_outcomes" || table === "assessment_shadow_comparison" ? "enrolment_id" : table === "assessment_backfill_candidates" ? "legacy_result_id" : "id";
@@ -76,11 +78,28 @@ export async function readAssessmentTable<Row>(table: "assessment_outcomes" | "a
     rows.push(...(data as Row[]));
     if (data.length < 500) break;
   }
-  if (table === "assessment_outcomes") {
-    const historical = await readAssessmentTable<HistoricalAssessmentResult>("assessment_historical_results", filter);
-    return retainHistoricalOutcomes(rows as AssessmentOutcome[], historical) as Row[];
-  }
   return rows;
+}
+
+export async function readAssessmentTable<Row>(table: AssessmentTable, filter?: AssessmentFilter): Promise<Row[]> {
+  const client = await assessmentClient();
+  if (table !== "assessment_outcomes") return readRows<Row>(client, table, filter);
+  const [outcomes, historical] = await Promise.all([
+    readRows<AssessmentOutcome>(client, table, filter),
+    readRows<HistoricalAssessmentResult>(client, "assessment_historical_results", filter)
+  ]);
+  return retainHistoricalOutcomes(outcomes, historical) as Row[];
+}
+
+/** One permission-checked read of the evidence needed by legacy academic summaries. */
+export async function readAssessmentSnapshot() {
+  const client = await assessmentClient();
+  const [outcomes, attempts, historicalResults] = await Promise.all([
+    readRows<AssessmentOutcome>(client, "assessment_outcomes"),
+    readRows<AssessmentAttempt>(client, "assessment_attempt_history"),
+    readRows<HistoricalAssessmentResult>(client, "assessment_historical_results")
+  ]);
+  return { outcomes: retainHistoricalOutcomes(outcomes, historicalResults), attempts, historicalResults };
 }
 
 export async function backfillAssessmentResults(approvals: Array<{legacy_result_id:string;legacy_hash:string}>, reason: string) {

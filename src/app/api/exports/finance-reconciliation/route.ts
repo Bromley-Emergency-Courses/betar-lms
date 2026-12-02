@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { getLmsData } from "@/lib/lms-data";
+import { getFinanceWorkspaceData } from "@/lib/workspace-data";
 import { financeDiscrepancy } from "@/lib/rules";
 import { rowsToCsv } from "@/lib/exports";
 
 export async function GET() {
-  const data = await getLmsData();
+  const data = await getFinanceWorkspaceData();
   const rows = [
     [
       "Student ID",
