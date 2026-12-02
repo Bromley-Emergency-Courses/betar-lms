@@ -203,7 +203,7 @@
         "Avoid redundant refreshes while retaining stale-edit protection"
       ],
       "historicalProjection": {
-        "status": "validated_candidate_awaiting_database_release",
+        "status": "deployed_and_verified",
         "migration": "0088_historical_result_row_projection.sql",
         "priorityReason": "Authenticated Students navigation still took 7.72s after the first releases; investigate its shared historical-results read before undertaking the broader profile refactor.",
         "change": "Evaluate each historical composite row once through a lateral function call, retaining original typed values instead of serializing unchanged fields to JSON.",
@@ -224,14 +224,72 @@
           "TypeScript, ESLint and two independent reviews"
         ],
         "limitations": [
-          "These are SQL timings, not a measured full-page improvement",
-          "Production migration 0088 is not yet applied",
-          "Refresh ownership and profile scoping remain separate work"
+          "Database improvement does not resolve all page latency; Students still measured 4.9\u20137.1s after deployment.",
+          "Refresh ownership and profile scoping remain separate work."
         ],
         "rollback": "Restore only the saved historical-results view definition and grants with CREATE OR REPLACE VIEW; do not rerun all of migration 0086. Application rollback does not revert the database view.",
-        "localArtifacts": ".context/academic-sql88/"
+        "localArtifacts": ".context/academic-sql88/",
+        "productionRelease": {
+          "pullRequest": 74,
+          "mergeCommit": "7dc843044345cfbc556a807206d2c50765005884",
+          "migration": "0088",
+          "first500ExecutionMs": 544.787,
+          "postApplyAdminAndTeacherParity": {
+            "rows": 849,
+            "differences": 0
+          },
+          "columnsPreserved": 30,
+          "ownerAndPrivilegesPreserved": true,
+          "authenticatedPages": [
+            "Students",
+            "Finance",
+            "New Students"
+          ],
+          "postReleaseRuntimeErrors": 0
+        }
       },
-      "refreshOwnership": "not_started"
+      "refreshOwnership": "not_started",
+      "outcomePagination": {
+        "status": "validated_candidate_awaiting_application_release",
+        "change": "Continue assessment_outcomes after the last unique enrolment ID instead of recalculating skipped rows with OFFSET; keep 500-row pages and existing filters.",
+        "evidence": {
+          "productionQuerySecondPageBeforeMs": 968.645,
+          "productionQuerySecondPageCandidateMs": 586.449,
+          "measurementCaveat": "Read-only candidate includes a lookup of the first-page boundary; application already has that ID. These are query timings, not a measured production page improvement.",
+          "administratorAndTeacherSecondPageParity": {
+            "rows": 238,
+            "differences": 0
+          },
+          "unitTests": 994,
+          "testFiles": 76,
+          "productionBuild": "passed",
+          "staticChecks": [
+            "TypeScript",
+            "ESLint"
+          ],
+          "review": {
+            "specFindings": 0,
+            "standardsFindings": 0
+          },
+          "localArtifacts": ".context/students-latency/",
+          "localBrowserComparison": {
+            "environment": "Same isolated synthetic local Supabase; Next production builds before/after; three Students samples including network-idle wait",
+            "renderedDirectoryRows": 411,
+            "identicalDirectoryRows": true,
+            "studentsMedianBeforeMs": 2073,
+            "studentsMedianAfterMs": 2069,
+            "actualStudentsRequestsBeforeAndAfter": 14,
+            "secondOutcomeHttpPageBeforeMedianMs": 561,
+            "secondOutcomeHttpPageAfterMedianMs": 55,
+            "interpretation": "Second outcome request becomes cheaper; total local Students time is unchanged because concurrent attempt-history reads dominate this synthetic fixture. No production page improvement is claimed."
+          }
+        },
+        "limitations": [
+          "Production application has not been changed for this candidate.",
+          "Other tables keep their existing pagination.",
+          "Separate requests still do not provide a transaction-wide snapshot under concurrent writes."
+        ]
+      }
     }
   ]
 }

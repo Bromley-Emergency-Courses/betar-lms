@@ -69,14 +69,21 @@ type AssessmentFilter = { column: string; value: string };
 
 async function readRows<Row>(client: Awaited<ReturnType<typeof assessmentClient>>, table: AssessmentTable, filter?: AssessmentFilter): Promise<Row[]> {
   const rows: Row[] = [];
+  // OFFSET evaluates the assessment function again for every skipped enrolment.
+  // Continue by the unique enrolment ID so later pages calculate only new rows.
+  const cursorPagination = table === "assessment_outcomes";
+  let afterEnrolment: string | undefined;
   for (let offset = 0; ; offset += 500) {
     const orderColumn = table === "assessment_outcomes" || table === "assessment_shadow_comparison" ? "enrolment_id" : table === "assessment_backfill_candidates" ? "legacy_result_id" : "id";
-    let query = client.from(table).select("*").order(orderColumn).range(offset, offset + 499);
+    const start = cursorPagination ? 0 : offset;
+    let query = client.from(table).select("*").order(orderColumn).range(start, start + 499);
+    if (afterEnrolment) query = query.gt("enrolment_id", afterEnrolment);
     if (filter) query = query.eq(filter.column, filter.value);
     const { data, error } = await query;
     if (error) throw new Error(error.message);
     rows.push(...(data as Row[]));
     if (data.length < 500) break;
+    if (cursorPagination) afterEnrolment = (data as AssessmentOutcome[])[data.length - 1].enrolment_id;
   }
   return rows;
 }
