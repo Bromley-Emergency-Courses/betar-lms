@@ -18,7 +18,7 @@ function from(table: string) {
     select: () => query,
     order: () => query,
     range: (first: number, last: number) => { start = first; end = last; return query; },
-    then: (resolve: (result: unknown) => unknown) => Promise.resolve({ data: (tables[table] ?? []).slice(start, end + 1), error: failedTable === table ? { message: "Read unavailable" } : null }).then(resolve),
+    then: (resolve: (result: unknown) => unknown) => Promise.resolve({ data: (tables[table] ?? tables[table.replace(/^current_/, "")] ?? []).slice(start, end + 1), error: failedTable === table ? { message: "Read unavailable" } : null }).then(resolve),
     single: async () => ({ data: { mode: "live" }, error: null })
   };
   return query;
@@ -46,6 +46,17 @@ describe("task-scoped workspace reads", () => {
     expect(result.rows[0].student).not.toHaveProperty("notes");
     expect(calls).not.toEqual(expect.arrayContaining(["finance_records", "managed_files", "admission_leads", "attendance_records", "exam_portal_submissions"]));
     expect(calls.filter(table => table === "assessment_historical_results")).toHaveLength(1);
+  });
+  it("applies one bulk risk decision read without exposing review history in directory rows", async () => {
+    tables.students = Array.from({ length: 1005 }, (_, index) => student(`student-${index}`));
+    tables.student_risk_state = [{ id: "student-0", revision: 5, reviewed_revision: 5, level: "support_needed", reason: "Private review" }];
+    const result = await getStudentDirectoryData();
+    expect(result.rows[0].risk).toBe("support_needed");
+    expect(calls.filter(table => table === "student_risk_state")).toHaveLength(1);
+    expect(result.rows[0].student).not.toHaveProperty("riskDecision");
+    expect(JSON.stringify(result)).not.toContain("Private review");
+    tables.student_risk_state[0].revision = 6;
+    expect((await getStudentDirectoryData()).rows[0].risk).toBe("none");
   });
   it("retains exceptional historical credits and failed-score risk", async () => {
     tables.assessment_outcomes = [{ ...outcome("enrolment", "one", "Planned", 0), legacy_status: "completed", legacy_credits: 20, assessment: { needs_plan: true, components: {} } }];

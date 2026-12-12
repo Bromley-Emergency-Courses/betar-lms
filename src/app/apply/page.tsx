@@ -1,6 +1,10 @@
 import { CheckCircle2 } from "lucide-react";
 import { Field, FormGrid } from "@/components/forms";
 import { submitPublicEnquiry } from "@/app/apply/actions";
+import { getPublishedApplicationCycle } from "@/lib/application-cycle-data";
+import { applicationCycleConfirmation } from "@/lib/application-cycle";
+
+export const dynamic = "force-dynamic";
 
 export default async function ApplyPage({
   searchParams
@@ -9,6 +13,7 @@ export default async function ApplyPage({
 }) {
   const { submitted, demo } = await searchParams;
   const isSubmitted = submitted === "1";
+  const confirmation = applicationCycleConfirmation(isSubmitted && demo !== "1" ? await getPublishedApplicationCycle() : null);
 
   return (
     <main className="apply-page">
@@ -26,11 +31,12 @@ export default async function ApplyPage({
           <div className="apply-success" role="status">
             <CheckCircle2 size={22} />
             <div>
-              <h2>Enquiry received</h2>
+              <h2>Registration of interest received</h2>
               <p>
-                The admissions team will review your enquiry and contact you with the next step.
+                We have received your registration of interest. {confirmation.message}
                 {demo === "1" ? " Demo mode is running without a Supabase database, so no live record was saved." : ""}
               </p>
+              {confirmation.dates.length ? <dl className="apply-timetable">{confirmation.dates.map(date => <div key={date.label}><dt>{date.label}</dt><dd>{date.value}</dd></div>)}</dl> : null}
             </div>
           </div>
         ) : (

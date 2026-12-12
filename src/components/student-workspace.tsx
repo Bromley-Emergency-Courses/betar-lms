@@ -15,6 +15,8 @@ import { StudentEnrolmentActions } from "./student-enrolments";
 import { StudentTeachingSection } from "./student-teaching";
 import { StudentFinanceSection } from "./student-finance";
 import { StudentPhotoDialog } from "./student-photo-dialog";
+import { StudentRisk } from "./student-risk";
+import type { StudentRiskSummary } from "@/lib/student-risk";
 import { loadWorkspacePhoto } from "@/app/students/photo-actions";
 import type { PhotoSnapshot } from "@/lib/student-photo";
 import type { AssessmentDecision, AssessmentSourceEvidence } from "@/lib/assessment/types";
@@ -42,12 +44,13 @@ export function WorkspaceRefresh() {
   return null;
 }
 
-export function StudentWorkspace({ student, data, outcomes, attempts, historicalResults = [], revisions, sourceEvidence, terms, decisions, canEdit, canFinance, canTeach, returnTo, assessmentPaused = false }: {
+export function StudentWorkspace({ student, data, outcomes, attempts, historicalResults = [], revisions, sourceEvidence, terms, decisions, canEdit, canFinance, canTeach, returnTo, riskSummary, assessmentPaused = false }: {
   student: Student; data: StudentWorkspaceData; outcomes: AssessmentOutcome[]; attempts: AssessmentAttempt[]; revisions: AssessmentRevision[];
   canEdit: boolean; canFinance: boolean; returnTo?: string; terms: Array<{ id: string; name: string }>; decisions: AssessmentDecision[];
   sourceEvidence: AssessmentSourceEvidence[]; canTeach: boolean;
   historicalResults?: HistoricalAssessmentResult[];
   assessmentPaused?: boolean;
+  riskSummary?: StudentRiskSummary;
 }) {
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -137,6 +140,7 @@ export function StudentWorkspace({ student, data, outcomes, attempts, historical
       </aside>
       <div ref={panel} tabIndex={-1} className={styles.workingSection}>
         {tab === "overview" ? <div className={styles.stack}>
+          {riskSummary ? <StudentRisk studentId={student.id} summary={riskSummary} canEdit={canEdit} /> : null}
           <div className={styles.metrics}><button onClick={() => navigate("modules")}><span>Module progress</span><strong>{passed}<small> / {outcomes.length} passed</small></strong><span>{credits} credits awarded</span></button><button onClick={() => navigate("attendance")}><span>Attendance records</span><strong>{data.attendance.filter(record => record.status === "attended").length}<small> attended</small></strong><span>{data.attendance.filter(record => record.status === "missed").length} missed sessions</span></button>{canFinance ? <button onClick={() => navigate("finance")}><span>Recorded balance</span><strong>{!data.finance.length ? "Not recorded" : paymentIncomplete ? "Incomplete" : money(expectedFees - recordedPaid)}</strong><span>{paymentIncomplete ? "Some payment amounts are not recorded" : "Expected fees less recorded payments"}</span></button> : <button onClick={() => navigate("teaching")}><span>Teaching records</span><strong>{data.teaching.length}</strong><span>Observations, assessments & presentations</span></button>}</div>
           <section className={styles.panel}>{heading("Modules at a glance", "Each module has its own outcome.")}<div className={styles.moduleList}>{outcomes.map(outcome => <button key={outcome.enrolment_id} onClick={() => navigate("modules")}><span><strong>{outcome.module_title}</strong><small>{outcome.module_code} · {outcome.original_cohort}</small></span><OutcomeBadge assessment={outcome.assessment} /></button>)}{!outcomes.length ? <p className={styles.empty}>No module enrolments yet.</p> : null}</div></section>
           <section className={styles.panel}>{heading("Student details", "Contact, programme and student lifecycle.")}<dl className={styles.facts}><div><dt>Programme</dt><dd>{student.programme === "pgcert" ? "PGCert POCUS" : "Microcredential"}</dd></div><div><dt>Admission stage</dt><dd>{student.admissionStage.replaceAll("_", " ")}</dd></div><div><dt>Temporary ID</dt><dd>{student.temporaryId}</dd></div><div><dt>CCCU student ID</dt><dd>{student.cccuStudentId ?? "Not recorded"}</dd></div></dl>{student.notes ? <p>{student.notes}</p> : null}</section>

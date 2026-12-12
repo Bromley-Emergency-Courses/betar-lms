@@ -32,7 +32,7 @@ const from = vi.fn((table: string) => {
     select: (columns: string) => { call.columns = columns; return query; },
     order: () => query,
     in: (column: string, ids: string[]) => { call.filters.push({ column, ids }); return query; },
-    range: async (start: number, end: number) => ({ data: (tables[table] ?? []).filter(row => call.filters.every(filter => filter.ids.includes(String(row[filter.column])))).slice(start, end + 1), error: null })
+    range: async (start: number, end: number) => ({ data: (tables[table] ?? tables[table.replace(/^current_/, "")] ?? []).filter(row => call.filters.every(filter => filter.ids.includes(String(row[filter.column])))).slice(start, end + 1), error: null })
   };
   return query;
 });

@@ -2309,3 +2309,7 @@ tr:last-child td {
     flex-direction: column;
   }
 }
+.apply-timetable { display: grid; gap: 12px; margin: 20px 0 0; }
+.apply-timetable div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; }
+.apply-timetable dt { font-weight: 600; }
+.apply-timetable dd { margin: 0; font-variant-numeric: tabular-nums; }

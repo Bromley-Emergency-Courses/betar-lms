@@ -506,7 +506,12 @@ export function normalizeExamResultScore(score: number, passMark = PASS_MARK): P
   return { passed, resitRequired: !passed };
 }
 
-export function studentAcademicRisk(studentId: string, data: Pick<AppData, "encounters" | "enrolments" | "examResults">): "none" | "watch" | "support_needed" {
+export function studentAcademicRisk(studentId: string, data: Pick<AppData, "encounters" | "enrolments" | "examResults"> & Partial<Pick<AppData, "students">>): "none" | "watch" | "support_needed" {
+  const decision = data.students?.find(student => student.id === studentId)?.riskDecision;
+  return decision?.level && decision.reviewed_revision === decision.revision ? decision.level : calculatedStudentAcademicRisk(studentId, data);
+}
+
+export function calculatedStudentAcademicRisk(studentId: string, data: Pick<AppData, "encounters" | "enrolments" | "examResults">): "none" | "watch" | "support_needed" {
   const hasSupportConcern = data.encounters.some(
     (encounter) => encounter.studentId === studentId && encounter.concernLevel === "support_needed"
   );

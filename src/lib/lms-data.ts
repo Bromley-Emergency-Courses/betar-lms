@@ -3,8 +3,8 @@ import "server-only";
 import { cache } from "react";
 import { createSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase";
 import { getAppData } from "@/lib/seed";
-import { assessmentWorkflowMode } from "@/lib/assessment/feature";
-import { readAssessmentSnapshot } from "@/lib/assessment";
+import { assessmentWorkflowMode, studentWorkspaceEnabled } from "@/lib/assessment/feature";
+import { readAssessmentSnapshot, readAssessmentSummaries } from "@/lib/assessment";
 import type { AppData, Student } from "@/lib/types";
 import { mapStudent, mapAdmissionLead, mapTerm, mapCourseModule, mapOffering, mapEnrolment, mapAttendanceSession, mapAttendanceRecord, mapEncounter, mapAssessmentAttempt, mapPresentation, mapFinance, mapEffectiveExamResults, mapExamPortalMapping, mapExamPortalSubmission, mapManagedFile, mapStaff, type DbRow } from "./lms-data-mappers";
 
@@ -45,7 +45,8 @@ export const getLmsData = cache(async (): Promise<AppData> => {
     examRows,
     examPortalMappingRows,
     examPortalSubmissionRows,
-    managedFileRows
+    managedFileRows,
+    riskRows
   ] = await Promise.all([
     selectRows("admission_leads", "*", { column: "created_at", ascending: false }),
     selectRows("staff_profiles", "*", { column: "full_name" }),
@@ -58,14 +59,15 @@ export const getLmsData = cache(async (): Promise<AppData> => {
     selectRows("expected_attendance"),
     selectRows("attendance_records"),
     selectRows("assessment_definitions"),
-    selectRows("encounter_logs", "*", { column: "occurred_on", ascending: false }),
-    selectRows("assessment_attempts", "*", { column: "occurred_on", ascending: false }),
-    selectRows("presentation_scores", "*", { column: "occurred_on", ascending: false }),
+    selectRows("current_encounter_logs", "*", { column: "occurred_on", ascending: false }),
+    selectRows("current_assessment_attempts", "*", { column: "occurred_on", ascending: false }),
+    selectRows("current_presentation_scores", "*", { column: "occurred_on", ascending: false }),
     selectRows("finance_records"),
-    selectRows("exam_results", "*", { column: "taken_on", ascending: false }),
+    selectRows("current_exam_results", "*", { column: "taken_on", ascending: false }),
     selectRows("exam_portal_mappings", "*", { column: "created_at", ascending: false }),
     selectRows("exam_portal_submissions", "*", { column: "completed_at", ascending: false }),
-    selectRows("managed_files", "*", { column: "created_at", ascending: false })
+    selectRows("managed_files", "*", { column: "created_at", ascending: false }),
+    selectRows("student_risk_state", "id,revision,level,reviewed_revision,reason,actor_id,decided_at,changed_because")
   ]);
 
   const expectedBySession = new Map<string, string[]>();
@@ -74,13 +76,16 @@ export const getLmsData = cache(async (): Promise<AppData> => {
     expectedBySession.set(sessionId, [...(expectedBySession.get(sessionId) ?? []), String(row.student_id)]);
   });
 
-  const academic = assessmentWorkflowMode() === "live" ? await readAssessmentSnapshot() : null;
+  const liveAssessment = assessmentWorkflowMode() === "live";
+  const academic = liveAssessment ? await readAssessmentSnapshot() : studentWorkspaceEnabled()
+    ? { outcomes: await readAssessmentSummaries(enrolmentRows.map(row => String(row.id))), attempts: [], historicalResults: [] } : null;
   const assessmentOutcomes = new Map(academic?.outcomes.map(outcome => [outcome.enrolment_id, outcome]));
 
+  const riskByStudent = new Map(riskRows.map(decision => [decision.id, decision]));
   return {
     admissionLeads: admissionLeadRows.map(mapAdmissionLead),
     staffUsers: staffRows.map(mapStaff),
-    students: studentRows.map(mapStudent),
+    students: studentRows.map(row => ({ ...mapStudent(row), riskDecision: riskByStudent.get(row.id) as unknown as import("./student-risk").RiskDecision | undefined })),
     terms: termRows.map(mapTerm),
     modules: moduleRows.map(mapCourseModule),
     offerings: offeringRows.map(mapOffering),
@@ -104,7 +109,7 @@ export const getLmsData = cache(async (): Promise<AppData> => {
     assessmentAttempts: assessmentAttemptRows.map(mapAssessmentAttempt),
     presentationScores: presentationRows.map(mapPresentation),
     financeRecords: financeRows.map(mapFinance),
-    examResults: mapEffectiveExamResults(examRows, enrolmentRows, academic),
+    examResults: mapEffectiveExamResults(examRows, enrolmentRows, liveAssessment ? academic : null),
     examPortalMappings: examPortalMappingRows.map(mapExamPortalMapping),
     examPortalSubmissions: examPortalSubmissionRows.map(mapExamPortalSubmission),
     managedFiles: managedFileRows.map(mapManagedFile)

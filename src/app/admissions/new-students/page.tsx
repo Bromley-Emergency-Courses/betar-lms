@@ -13,6 +13,7 @@ import { admissionsStaffWorkspacesEnabled } from "@/lib/admissions-feature";
 import { parseNewStudentWorkspaceQuery } from "@/lib/admissions-workspace";
 import { getNewStudentAdmissionsSummary, getNewStudentApplicationDeadlineConfiguration, getNewStudentWorkspacePage } from "@/lib/admissions-workspace-data";
 import { requirePermission } from "@/lib/auth";
+import { ApplicationCycleSettings } from "@/components/application-cycle-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -60,13 +61,15 @@ export default async function NewStudentsAdmissionsPage({
         <section className={recordStyles.surface} aria-labelledby="application-deadline-title">
           <div className={recordStyles.sectionHeader}>
             <div>
-              <h3 id="application-deadline-title">Application deadline</h3>
-              <p>One hard submission deadline for all new applicants to the published target term.</p>
+              <h3 id="application-deadline-title">Application-cycle dates</h3>
+              <p>Public timetable and the separate enforced application deadline.</p>
             </div>
             <span className={deadline.state === "overdue" ? `${recordStyles.pill} ${recordStyles.attentionPill}` : recordStyles.pill}>
               {deadline.state === "open" ? "Open" : deadline.state === "overdue" ? "Passed" : deadline.state === "no_published_term" ? "No published term" : "Not configured"}
             </span>
           </div>
+          <ApplicationCycleSettings />
+          <h4>Enforced application-submission deadline</h4>
           {deadline.targetTermName ? (
             <form action={setNewStudentApplicationDeadline} className={recordStyles.actionForm}>
               <div className={recordStyles.twoColumns}>

@@ -79,6 +79,7 @@ export interface Person {
 
 export interface Student {
   id: string;
+  riskDecision?: import("./student-risk").RiskDecision;
   profileRevision?: number;
   personId?: string;
   cccuStudentId?: string;
