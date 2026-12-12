@@ -8,6 +8,8 @@ import { Field, FormGrid } from "@/components/forms";
 import { StatusPill } from "@/components/status-pill";
 import { StudentProfilePhoto } from "@/components/student-profile-photo";
 import { StudentWorkspace } from "@/components/student-workspace";
+import { studentRiskSummary } from "@/lib/student-risk";
+import { StudentRisk } from "@/components/student-risk";
 import { loadWorkspaceTeaching } from "@/app/students/teaching-actions";
 import { buildStudentWorkspaceData } from "@/lib/student-workspace";
 import { EnrolmentAssessments } from "@/components/enrolment-assessments";
@@ -39,7 +41,6 @@ import {
   formatCurrency,
   latestExamResultsByComponent,
   requiredAttendanceDays,
-  studentAcademicRisk,
   studentDisplayName
 } from "@/lib/rules";
 import type { AppData, CourseModule, Enrolment, ExamResult, PresentationScore } from "@/lib/types";
@@ -168,7 +169,7 @@ export default async function StudentProfilePage({
       }
     }
     return <AppShell title="Student workspace" workspace hideTitle>
-      <StudentWorkspace student={student} data={{ ...workspaceData, attendance }} {...records} canEdit={profile.role === "admin"} canFinance={canFinance} canTeach={can(profile.role, "record_teaching")} returnTo={returnTo} assessmentPaused={assessmentOperationsPaused()} />
+      <StudentWorkspace student={student} data={{ ...workspaceData, attendance }} {...records} riskSummary={studentRiskSummary(student, data)} canEdit={profile.role === "admin"} canFinance={canFinance} canTeach={can(profile.role, "record_teaching")} returnTo={returnTo} assessmentPaused={assessmentOperationsPaused()} />
     </AppShell>;
   }
   if (prototype) {
@@ -287,10 +288,7 @@ export default async function StudentProfilePage({
           </p>
         </div>
         <div className="card">
-          <span className="muted small">Academic risk</span>
-          <p>
-            <StatusPill value={studentAcademicRisk(student.id, data)} />
-          </p>
+          <StudentRisk studentId={student.id} summary={studentRiskSummary(student, data)} canEdit={profile.role === "admin"} />
         </div>
       </section>
 

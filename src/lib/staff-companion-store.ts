@@ -5,6 +5,8 @@ import { readAssessmentSummaries } from "./assessment";
 import { assessmentWorkflowMode, staffCompanionEnabled, staffCompanionTeachingEnabled } from "./assessment/feature";
 import type { TeachingOptions } from "./student-teaching";
 import { readStudentAttendance } from "./student-attendance-store";
+import { readStudentRiskSummaries } from "./student-risk-store";
+import { riskLabels } from "./student-risk";
 import { presentationBreakdown } from "./presentation-display";
 import {
   attachRecordedPresentations, companionPageSize, companionQuerySchema, companionScreen, isHereToday, moduleResult, recordedAttendanceDays, studentDays, teachingDate, termAttendance,
@@ -56,9 +58,9 @@ async function teachingRecords(client: Client, studentId: string, modules: Compa
   const scope = { column: "student_id", ids: [studentId] };
   const common = "id,student_id,offering_id,staff_user_id,occurred_on";
   const [encounters, formative, presentations] = await Promise.all([
-    rows<TeachingRow>(client, "encounter_logs", common + ",summary,concern_level", scope),
-    rows<TeachingRow>(client, "assessment_attempts", common + ",definition_id,overall_score,assessed_item_ids,scores,comments", scope),
-    rows<TeachingRow>(client, "presentation_scores", common + ",presentation_type,duration_minutes,scores,total_score,time_penalty,comments", scope)
+    rows<TeachingRow>(client, "current_encounter_logs", common + ",summary,concern_level", scope),
+    rows<TeachingRow>(client, "current_assessment_attempts", common + ",definition_id,overall_score,assessed_item_ids,scores,comments", scope),
+    rows<TeachingRow>(client, "current_presentation_scores", common + ",presentation_type,duration_minutes,scores,total_score,time_penalty,comments", scope)
   ]);
   const all = [...encounters, ...formative, ...presentations].filter(record => modules.some(module => module.offeringId === record.offering_id));
   const [authors, definitions] = await Promise.all([
@@ -152,10 +154,11 @@ export async function readStaffCompanion(input: Record<string, string | undefine
 
   const enrolments = await rows<CompanionEnrolment>(client, "active_module_enrolments", enrolmentColumns, { column: "offering_id", ids: termOfferings.map(offering => offering.id) });
   const candidateIds = [...new Set(enrolments.map(enrolment => enrolment.student_id))];
-  const [results, identities, sessions] = await Promise.all([
+  const [results, identities, sessions, studentRisks] = await Promise.all([
     moduleResults(enrolments, offerings, modules, terms),
     rows<Identity>(client, "students", identityColumns, { column: "id", ids: candidateIds }),
-    rows<CompanionSession>(client, "attendance_sessions", "id,term_id,session_date,starts_at,ends_at", { column: "term_id", ids: query.term ? [query.term] : [] })
+    rows<CompanionSession>(client, "attendance_sessions", "id,term_id,session_date,starts_at,ends_at", { column: "term_id", ids: query.term ? [query.term] : [] }),
+    readStudentRiskSummaries(candidateIds)
   ]);
   const presence = await rows<CompanionAttendance>(client, "attendance_records", "id,student_id,session_id,status,checked_in_at,checked_out_at", { column: "session_id", ids: sessions.filter(session => session.session_date === data.today).map(session => session.id) });
   const ownerByEnrolment = new Map(enrolments.map(enrolment => [enrolment.id, enrolment.student_id]));
@@ -168,7 +171,10 @@ export async function readStaffCompanion(input: Record<string, string | undefine
   }
   const forStudent = (id: string) => resultsByStudent.get(id) ?? [];
   const relevant = (id: string) => forStudent(id).filter(result => query.mode === "term" || result.moduleId === query.module);
-  const riskForStudent = (id: string) => [...new Set(relevant(id).flatMap(result => result.risk))];
+  const riskForStudent = (id: string) => {
+    const risk = studentRisks.get(id);
+    return risk && risk.effective !== "none" ? [riskLabels[risk.effective]] : [];
+  };
   const candidates = identities.filter(student => relevant(student.id).length && `${student.first_name} ${student.last_name} ${student.cccu_student_id ?? ""} ${student.temporary_id}`.toLowerCase().includes(query.q.toLowerCase())
     && (query.filter !== "here" || isHereToday(student.id, data.today, sessions, presence))
     && (query.filter !== "risk" || riskForStudent(student.id).length))
@@ -180,8 +186,8 @@ export async function readStaffCompanion(input: Record<string, string | undefine
   const [attendance, expectations, presentations, formative] = await Promise.all([
     rows<CompanionAttendance>(client, "attendance_records", "id,student_id,session_id,status,checked_in_at,checked_out_at", scope),
     rows<CompanionExpectation>(client, "expected_attendance", "student_id,session_id", scope, "student_id"),
-    rows<CompanionPresentation>(client, "presentation_scores", "id,student_id,offering_id,occurred_on", scope),
-    rows<{ student_id: string; offering_id: string }>(client, "assessment_attempts", "id,student_id,offering_id", scope)
+    rows<CompanionPresentation>(client, "current_presentation_scores", "id,student_id,offering_id,occurred_on", scope),
+    rows<{ student_id: string; offering_id: string }>(client, "current_assessment_attempts", "id,student_id,offering_id", scope)
   ]);
   const scopedPresentations = presentations.filter(event => termOfferings.some(offering => offering.id === event.offering_id));
   for (const student of page) attachRecordedPresentations(forStudent(student.id), student.id, scopedPresentations, data.today);

@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "12amathew/connect-notion-pages": false
+      "12amathew/connect-notion-pages": false,
+      "12amathew/client-request-fixes": false
     }
   }
 }

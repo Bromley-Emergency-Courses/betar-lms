@@ -133,6 +133,8 @@ beforeAll(async () => {
   expect(await scalar("select jsonb_agg(to_jsonb(result) order by id) value from exam_results result")).toEqual(originalHistoricalScores);
   expect(await scalar("select assessment_portal_imports_paused() value")).toBe(true);
   await db.exec("update assessment_operational_controls set portal_imports_paused=false");
+  await db.exec(readFileSync("supabase/migrations/0090_student_risk_overrides.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/0091_reviewed_enrolment_removal.sql", "utf8"));
 }, 30000);
 
 describe("audited historical score editing", () => {
@@ -145,6 +147,51 @@ describe("audited historical score editing", () => {
     const result = await historicalResult(component);
     return command({ type: "CorrectHistoricalScore", result_id: result.id, score: value, items: [] });
   }
+  it("invalidates an override after a same-severity historical score correction", async () => {
+    await correct(20);
+    const owner = await scalar<string>("select student_id value from enrolments where id=$1",[enrolmentId]);
+    const revision = await scalar<number>("select revision value from student_risk_state where id=$1",[owner]);
+    await scalar("select save_student_risk($1,$2,'none','Reviewed history',$3) value",[owner,revision,randomUUID()]);
+    const saved = await scalar<number>("select revision value from student_risk_state where id=$1",[owner]);
+    await correct(30);
+    expect((await evaluate()).effective_status).toBe("Fail");
+    expect(await scalar<number>("select revision value from student_risk_state where id=$1",[owner])).toBeGreaterThan(saved);
+  });
+  it("reviews manually appended historical results and does not revive them on restoration", async () => {
+    await correct(20);
+    await command({ type: "RecordHistoricalScore", component: "theory", entry_kind: "resit", sitting_date: "2024-06-01", items: [{ kind: "mcq", score: 80 }] });
+    const appended = await historicalResult();
+    const snapshot = await scalar<{ token: string; studentId: string; items: Array<{ key: string; scope: string; id: string }> }>("select read_enrolment_removal_review($1) value",[enrolmentId]);
+    expect(snapshot.items.some(item => item.key === `exam_results:${appended.id}`)).toBe(true);
+    async function save(input: Record<string, unknown>) {
+      const preview = await scalar<{ impactToken: string }>("select preview_enrolment_removal_review($1::jsonb) value",[JSON.stringify(input)]);
+      return scalar("select save_enrolment_removal_review($1::jsonb) value",[JSON.stringify({ ...input, impactToken: preview.impactToken })]);
+    }
+    const input = { requestId: randomUUID(), enrolmentId, studentId: snapshot.studentId, token: snapshot.token, operation: "cancel", reason: "Erroneous historical enrolment", confirmed: true,
+      choices: snapshot.items.map(item => ({ key: item.key, action: item.scope === "history" ? "acknowledge" : item.scope === "shared" ? "keep" : "exclude" })) };
+    await save(input);
+    const restored = await scalar<{ token: string }>("select read_enrolment_removal_review($1) value",[enrolmentId]);
+    await save({ ...input, requestId: randomUUID(), token: restored.token, operation: "restore", choices: [] });
+    expect(await scalar("select count(*)::int value from assessment_historical_results where enrolment_id=$1",[enrolmentId])).toBe(0);
+    expect((await evaluate()).awarded_credits).toBe(0);
+    const withoutEvidence = await scalar<{ token: string }>("select read_enrolment_removal_review($1) value",[enrolmentId]);
+    await save({ ...input, requestId: randomUUID(), token: withoutEvidence.token, operation: "restore_evidence", choices: [{ key: `exam_results:${appended.id}`, action: "restore" }] });
+    expect((await evaluate()).components.theory.score).toBe(80);
+    expect((await evaluate()).historical?.baseline_excluded).toBe(true);
+    const oneResult = await scalar<{ token: string }>("select read_enrolment_removal_review($1) value",[enrolmentId]);
+    await save({ ...input, requestId: randomUUID(), token: oneResult.token, operation: "restore_evidence", choices: [{ key: `enrolment_baseline:${enrolmentId}`, action: "restore" }] });
+    expect((await evaluate()).components.theory.score).toBe(80);
+    expect((await evaluate()).components.practical?.score).toBeNull();
+    expect(await scalar("select count(*)::int value from assessment_historical_results where enrolment_id=$1",[enrolmentId])).toBe(1);
+    await command({ type: "CorrectHistoricalScore", result_id: appended.id, items: [{ kind: "mcq", score: 75 }] });
+    for (const item of snapshot.items.filter(item => item.key.startsWith("exam_results:") && item.id !== appended.id)) {
+      const fresh = await scalar<{ token: string }>("select read_enrolment_removal_review($1) value",[enrolmentId]);
+      await save({ ...input, requestId: randomUUID(), token: fresh.token, operation: "restore_evidence", choices: [{ key: item.key, action: "restore" }] });
+    }
+    expect((await evaluate()).components.theory.score).toBe(75);
+    expect((await evaluate()).components.practical?.score).not.toBeNull();
+    expect((await evaluate()).components.theory.attempt_count).toBe(2);
+  });
   it("preserves originals and credits while correcting outcomes without historical teaching failures", async () => {
     const original = await scalar("select jsonb_agg(to_jsonb(result) order by id) value from exam_results result");
     expect((await evaluate()).effective_status).toBe("Pass");
@@ -315,6 +362,150 @@ beforeEach(async () => {
   await db.query("insert into public.enrolments(id,student_id,offering_id) values($1,$2,$3)", [enrolmentId,studentId,offeringId]);
 });
 afterAll(async () => { await db?.close(); });
+
+describe("reviewed erroneous-enrolment removal", () => {
+  type Review = { token: string; studentId: string; items: Array<{ key: string; scope: string; table: string; id: string; excluded: boolean }> };
+  const review = () => scalar<Review>("select read_enrolment_removal_review($1) value", [enrolmentId]);
+  async function reviewedSave(input: Record<string, unknown>) {
+    const before = await scalar("select count(*)::int value from enrolment_review_operations");
+    const preview = await scalar<{ impactToken: string; impact: unknown[] }>("select preview_enrolment_removal_review($1::jsonb) value", [JSON.stringify(input)]);
+    expect(await scalar("select count(*)::int value from enrolment_review_operations")).toBe(before);
+    const confirmed = { ...input, impactToken: preview.impactToken };
+    await scalar("select save_enrolment_removal_review($1::jsonb) value", [JSON.stringify(confirmed)]);
+    return confirmed;
+  }
+  async function remove(snapshot?: Review, overrides: Record<string, unknown>[] = []) {
+    const current=snapshot ?? await review();
+    const choices=current.items.map(item => ({ key:item.key, action:item.scope==='shared'?'keep':item.scope==='history'?'acknowledge':'exclude', ...overrides.find(choice => choice.key===item.key) }));
+    const input={ requestId:randomUUID(),enrolmentId,studentId:current.studentId,token:current.token,operation:'cancel',reason:'Reviewed erroneous enrolment',choices,confirmed:true };
+    return reviewedSave(input);
+  }
+  it("resolves real blockers, retains shared finance and allows restoration without resurrecting invalid scores", async () => {
+    await command(score(70));
+    await db.query("insert into finance_records(student_id,term_id,expected_amount_pence) values($1,$2,12000)",[studentId,termId]);
+    await db.query("insert into encounter_logs(student_id,offering_id,staff_user_id,occurred_on,summary,concern_level) values($1,$2,$3,'2025-03-01','Mistaken note','watch')",[studentId,offeringId,adminId]);
+    const finance=await scalar("select to_jsonb(f) value from finance_records f where student_id=$1",[studentId]);
+    const input=await remove();
+    expect(await scalar("select count(*)::int value from active_module_enrolments where id=$1",[enrolmentId])).toBe(0);
+    expect(await scalar("select count(*)::int value from module_assessment_attempts where enrolment_id=$1",[enrolmentId])).toBe(1);
+    expect(await scalar("select count(*)::int value from current_encounter_logs where student_id=$1",[studentId])).toBe(0);
+    expect(await scalar("select to_jsonb(f) value from finance_records f where student_id=$1",[studentId])).toEqual(finance);
+    await scalar("select save_enrolment_removal_review($1::jsonb) value",[JSON.stringify(input)]);
+    const snapshot=await review();
+    await reviewedSave({ ...input,requestId:randomUUID(),token:snapshot.token,operation:"restore",choices:[] });
+    expect(await scalar("select enrolment_is_cancelled($1) value",[enrolmentId])).toBe(false);
+    expect(await scalar("select count(*)::int value from module_assessment_attempts where enrolment_id=$1 and active",[enrolmentId])).toBe(0);
+    expect(await scalar("select count(*)::int value from enrolment_lifecycle_reviews where enrolment_id=$1",[enrolmentId])).toBe(2);
+  });
+  it("rejects stale evidence and incomplete review before cancelling", async () => {
+    const old=await review();
+    await db.query("insert into finance_records(student_id,term_id,expected_amount_pence) values($1,$2,500)",[studentId,termId]);
+    await expect(remove(old)).rejects.toThrow("changed");
+    expect(await scalar("select enrolment_is_cancelled($1) value",[enrolmentId])).toBe(false);
+  });
+  it("excludes an entire resit chain in dependency order and restores only explicitly reviewed evidence", async () => {
+    await command(score(20)); await command({ ...score(30), sitting_date: "2025-07-01" }); await command({ ...score(70), sitting_date: "2025-08-01" });
+    const input = await remove();
+    expect(await scalar("select count(*)::int value from module_assessment_attempts where enrolment_id=$1 and active",[enrolmentId])).toBe(0);
+    const snapshot = await review();
+    await reviewedSave({ ...input, requestId: randomUUID(), token: snapshot.token, operation: "restore", choices: [] });
+    expect((await evaluate()).awarded_credits).toBe(0);
+    expect(await scalar("select credits_awarded value from active_module_enrolments where id=$1",[enrolmentId])).toBe(0);
+  });
+  it("requires a preview, denies teachers and rolls back when a confirmed impact differs", async () => {
+    const snapshot = await review();
+    const input = { requestId: randomUUID(), enrolmentId, studentId, token: snapshot.token, operation: "cancel", reason: "Review", confirmed: true,
+      choices: snapshot.items.map(item => ({ key: item.key, action: item.scope === "history" ? "acknowledge" : "exclude" })) };
+    await expect(scalar("select save_enrolment_removal_review($1::jsonb) value",[JSON.stringify(input)])).rejects.toThrow("Preview");
+    await expect(scalar("select save_enrolment_removal_review($1::jsonb) value",[JSON.stringify({ ...input, impactToken: "0".repeat(32) })])).rejects.toThrow("outcomes changed");
+    expect(await scalar("select enrolment_is_cancelled($1) value",[enrolmentId])).toBe(false);
+    await db.query("select set_config('test.actor',$1,false)",[teacherId]);
+    try { await expect(scalar("select preview_enrolment_removal_review($1::jsonb) value",[JSON.stringify(input)])).rejects.toThrow("administrator"); }
+    finally { await db.query("select set_config('test.actor',$1,false)",[adminId]); }
+  });
+  it("moves a theory result after the destination theory result is explicitly excluded", async () => {
+    await command(score(70));
+    const targetTerm = randomUUID(), targetOffering = randomUUID(), target = randomUUID();
+    await db.query("insert into terms(id,name,starts_on,ends_on) values($1,$2,'2025-07-01','2025-12-31')", [targetTerm,targetTerm]);
+    await db.query("insert into module_offerings(id,module_id,term_id,price_pence,capacity) values($1,$2,$3,0,20)", [targetOffering,moduleId,targetTerm]);
+    await db.query("insert into enrolments(id,student_id,offering_id,assessment_plan_id) values($1,$2,$3,$4)", [target,studentId,targetOffering,planId]);
+    const destination = await command({ ...score(60), enrolment_id: target }, await scalar<number>("select assessment_revision value from enrolments where id=$1", [target]));
+    const oldAttempt = destination.assessment.components.theory.id!;
+    const snapshot = await review();
+    const moving = snapshot.items.find(item => item.table === "module_assessment_attempts")!;
+    await expect(remove(snapshot, [{ key: moving.key, action: "move", destination: target }])).rejects.toThrow("destination already has an active result");
+    await command({ type: "ExcludeAttempt", enrolment_id: target, attempt_id: oldAttempt, category: "invalid" }, destination.assessment.revision);
+    expect(await scalar("select active value from module_assessment_attempts where id=$1", [oldAttempt])).toBe(false);
+    await remove(await review(), [{ key: moving.key, action: "move", destination: target }]);
+    const after = await scalar<AssessmentEvaluation>("select read_enrolment_assessment($1) value", [target]);
+    expect(after.components.theory).toMatchObject({ id: moving.id, score: 70, attempt_count: 1 });
+    expect(await scalar("select active value from module_assessment_attempts where id=$1", [oldAttempt])).toBe(false);
+    expect(await scalar("select count(*)::int value from assessment_attempt_events where attempt_id=$1 and kind='exclude'", [oldAttempt])).toBe(1);
+  });
+  it.each(["manual", "imported"])("moves an eligible %s result explicitly and preserves its identity and provenance", async kind => {
+    if (kind === "manual") await command(score(70)); else await ingest([source()]);
+    const targetTerm=randomUUID(),targetOffering=randomUUID(),target=randomUUID();
+    await db.query("insert into terms(id,name,starts_on,ends_on) values($1,$2,'2025-07-01','2025-12-31')",[targetTerm,targetTerm]);
+    await db.query("insert into module_offerings(id,module_id,term_id,price_pence,capacity) values($1,$2,$3,0,20)",[targetOffering,moduleId,targetTerm]);
+    await db.query("insert into enrolments(id,student_id,offering_id,assessment_plan_id) values($1,$2,$3,$4)",[target,studentId,targetOffering,planId]);
+    const snapshot=await review(); const attempt=snapshot.items.find(item => item.table==='module_assessment_attempts')!;
+    await remove(snapshot,[{key:attempt.key,action:'move',destination:target}]);
+    expect(await scalar("select enrolment_id value from module_assessment_attempts where id=$1",[attempt.id])).toBe(target);
+    if (kind === "imported") expect(await scalar("select administratively_displaced value from module_assessment_source_results where id=(select source_id from module_assessment_attempts where id=$1)",[attempt.id])).toBe(true);
+  });
+});
+
+describe("student risk decision lifecycle", () => {
+  async function state() { return scalar<{ revision: number; level: string | null; reviewed_revision: number }>("select to_jsonb(s) value from student_risk_state s where id=$1", [studentId]); }
+  async function decide(level: string | null = "none", revision?: number, request = randomUUID()) {
+    return scalar("select save_student_risk($1,$2,$3,'Reviewed graduation',$4) value", [studentId,revision ?? (await state()).revision,level,request]);
+  }
+  it("preserves the automatic evidence and retains overrides across unrelated profile edits", async () => {
+    await decide(); const saved = await state();
+    expect(saved.level).toBe("none"); expect(saved.reviewed_revision).toBe(saved.revision);
+    await db.query("update students set phone='12345' where id=$1", [studentId]);
+    expect(await state()).toEqual(saved);
+    await db.query("update students set status='completed' where id=$1", [studentId]);
+    expect((await state()).revision).toBeGreaterThan(saved.reviewed_revision);
+    expect((await state()).level).toBe("none");
+  });
+  it("invalidates for new same-severity concerns and never reactivates the old decision", async () => {
+    const observation = async () => scalar<string>("insert into encounter_logs(student_id,offering_id,staff_user_id,occurred_on,summary,concern_level) values($1,$2,$3,'2025-03-01','Needs review','watch') returning id value", [studentId,offeringId,adminId]);
+    await observation(); await decide(); const saved = await state(); const extra = await observation();
+    expect((await state()).revision).toBeGreaterThan(saved.reviewed_revision);
+    await db.query("delete from encounter_logs where id=$1", [extra]);
+    expect((await state()).revision).toBeGreaterThan(saved.reviewed_revision);
+    await decide(null); expect((await state()).level).toBeNull();
+  });
+  it("invalidates same-severity attendance and presentation changes while ignoring neutral notes", async () => {
+    await decide(); let saved = await state();
+    await db.query("insert into encounter_logs(student_id,offering_id,staff_user_id,occurred_on,summary,concern_level) values($1,$2,$3,'2025-03-01','Routine teaching','none')",[studentId,offeringId,adminId]);
+    expect(await state()).toEqual(saved);
+    const session = await scalar<string>("insert into attendance_sessions(term_id,session_date,starts_at,ends_at,location) values($1,'2025-03-01','09:00','17:00','Test') returning id value",[termId]);
+    await db.query("insert into attendance_records(session_id,student_id,status) values($1,$2,'attended')",[session,studentId]);
+    expect((await state()).revision).toBeGreaterThan(saved.revision);
+    await decide(); saved = await state();
+    await db.query("update attendance_records set checked_in_at='2025-03-01 09:05Z' where student_id=$1",[studentId]);
+    expect((await state()).revision).toBeGreaterThan(saved.revision);
+    await decide(); saved = await state();
+    await db.query("insert into presentation_scores(student_id,offering_id,staff_user_id,occurred_on,total_score) values($1,$2,$3,'2025-03-01',70)",[studentId,offeringId,adminId]);
+    expect((await state()).revision).toBeGreaterThan(saved.revision);
+  });
+  it("invalidates an unchanged-severity legacy mark correction", async () => {
+    await db.query("update enrolments set final_mark=20 where id=$1",[enrolmentId]);
+    await decide(); const saved = await state();
+    await db.query("update enrolments set final_mark=30 where id=$1",[enrolmentId]);
+    expect((await state()).revision).toBeGreaterThan(saved.revision);
+  });
+  it("checks stale decisions, permissions and retried requests", async () => {
+    const revision=(await state()).revision; const request=randomUUID();
+    await decide("watch",revision,request); await decide("watch",revision,request);
+    await expect(decide("none",revision)).rejects.toThrow("changed");
+    await db.query("select set_config('test.actor',$1,false)",[teacherId]);
+    try { await expect(decide()).rejects.toThrow("administrator"); }
+    finally { await db.query("select set_config('test.actor',$1,false)",[adminId]); }
+  });
+});
 
 describe("separate automatic import pause", () => {
   beforeEach(async () => { await db.exec("update assessment_operational_controls set portal_imports_paused=true"); });

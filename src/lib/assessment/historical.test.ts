@@ -12,6 +12,7 @@ import { historicalComponent, retainHistoricalOutcomes } from "./historical";
 import type { AssessmentAttempt, AssessmentEvaluation, AssessmentOutcome, HistoricalAssessmentResult } from "./types";
 
 vi.mock("@/app/assessments/workspace-actions", () => ({ saveWorkspaceAssessment: vi.fn() }));
+vi.mock("@/app/students/removal-actions", () => ({ loadEnrolmentRemoval: vi.fn(), previewEnrolmentRemoval: vi.fn(), saveEnrolmentRemoval: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 beforeAll(() => { vi.stubGlobal("React", React); });
 

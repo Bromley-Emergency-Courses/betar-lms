@@ -53,17 +53,18 @@ export const getStudentDirectoryData = cache(async () => {
 
   const client = await createSupabaseServerClient();
   const mode = assessmentWorkflowMode();
-  const [students, enrolments, encounters, exams, terms, academic] = await Promise.all([
+  const [students, enrolments, encounters, exams, terms, academic, riskDecisions] = await Promise.all([
     readWorkspaceRows(client, "students", studentColumns, "last_name"),
     readWorkspaceRows(client, "active_module_enrolments", "id,student_id,offering_id,status,grade,final_mark,credits_awarded"),
-    readWorkspaceRows(client, "encounter_logs", "id,student_id,concern_level"),
-    readWorkspaceRows(client, "exam_results", "*"),
+    readWorkspaceRows(client, "current_encounter_logs", "id,student_id,concern_level"),
+    readWorkspaceRows(client, "current_exam_results", "*"),
     profile.role === "admin" ? readWorkspaceRows(client, "terms", "id,name", "starts_on", false) : Promise.resolve([]),
     mode === "live"
       ? readAssessmentSnapshot()
       : studentWorkspaceEnabled()
         ? readAssessmentTable<AssessmentOutcome>("assessment_outcomes").then(outcomes => ({ outcomes, attempts: [], historicalResults: [] }))
-        : Promise.resolve(null)
+        : Promise.resolve(null),
+    readWorkspaceRows(client, "student_risk_state", "id,revision,level,reviewed_revision")
   ]);
   const mappedEnrolments = enrolments.map(mapEnrolment);
   const outcomes = new Map(academic?.outcomes.map(outcome => [outcome.enrolment_id, outcome]));
@@ -75,9 +76,10 @@ export const getStudentDirectoryData = cache(async () => {
     }
   }
   const examResults = mapEffectiveExamResults(exams, enrolments, mode === "live" ? academic : null);
+  const riskByStudent = new Map(riskDecisions.map(decision => [decision.id, decision]));
   return {
     rows: studentDirectoryRows({
-      students: students.map(mapStudent),
+      students: students.map(row => ({ ...mapStudent(row), riskDecision: riskByStudent.get(row.id) as unknown as import("./student-risk").RiskDecision | undefined })),
       enrolments: mappedEnrolments,
       encounters: encounters.map(mapEncounter),
       examResults
